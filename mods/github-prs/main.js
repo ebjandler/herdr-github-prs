@@ -260,7 +260,7 @@ export default class GithubPrs extends View {
     this.updating = true;
     cx.notify();
     cx.spawn(async (cx) => {
-      const r = await exec("sh", [`${appHome()}/mods/${MOD}/helpers/update.sh`, this.latest, `${appHome()}/mods/${MOD}`], { timeout: 120000 }).catch((e) => ({ code: -1, stderr: String(e?.message ?? e) }));
+      const r = await exec("sh", [`${appHome()}/mods/${MOD}/helpers/update.sh`, this.latest, `${appHome()}/mods/${MOD}`, REPO, prefs().account], { timeout: 120000 }).catch((e) => ({ code: -1, stderr: String(e?.message ?? e) }));
       if (r.code !== 0) this.error = `Update failed: ${(r.stderr || "unknown error").trim().split("\n").pop()}`;
       this.updating = false;
       cx.notify();
