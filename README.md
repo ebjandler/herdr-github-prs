@@ -14,7 +14,7 @@ in a git worktree made for its branch.
   `pr-<n>`) and its own Herdr space. Finished PRs are offered for cleanup.
 - **Accounts:** read PRs as any logged-in `gh` account, with per-account git folders and org/repo filters.
 
-## Repo & branch picker (this fork)
+## Repo & branch picker
 
 GitHub Desktop-style: click the branch icon on the chip (or run **Open repository branch…** from the palette, or bind
 `github-prs.branches` in `keys.json`).
@@ -31,8 +31,6 @@ GitHub Desktop-style: click the branch icon on the chip (or run **Open repositor
    The repo's own space is opened too (in the background) if it isn't, so the branch nests under it.
 4. **Then it pulls the latest**: `git fetch origin`, and the checkout is fast-forwarded to its upstream when that loses
    nothing. With uncommitted changes or local commits not on origin it is left alone, and a notification says why.
-
-Updates are checked against this repo (`erica-precis/herdr-github-prs`), not upstream.
 
 ## Requirements
 

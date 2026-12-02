@@ -14,8 +14,8 @@ import { Picker } from "./lib/picker.js";
 import { KEY_BRANCH_REQ, openBranch } from "./lib/branches.js";
 
 const MOD = "github-prs";
-const VERSION = "0.2.0";       // bump with each release tag; the card offers newer GitHub releases
-const REPO = "erica-precis/herdr-github-prs"; // private fork of geiratli/herdr-github-prs: updates come from here only
+const VERSION = "0.1.0";       // bump with each release tag; the card offers newer GitHub releases
+const REPO = "geiratli/herdr-github-prs";
 const avatarPath = (login) => `data/${MOD}/avatars/${login}.png`;
 const KEY_REQ = `${MOD}.request`;  // the click menu asks the bar (which lives on) to do the work
 const KEY_BEAT = `${MOD}.menu-beat`;
