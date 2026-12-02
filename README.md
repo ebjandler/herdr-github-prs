@@ -29,14 +29,15 @@ GitHub Desktop-style: click the branch icon on the chip (or run **Open repositor
    - any other branch gets a worktree under `~/.herdr/worktrees/<repo>/<branch>` (or ⚙ → Worktree folder). A branch only
      on origin gets a local branch tracking it.
    The repo's own space is opened too (in the background) if it isn't, so the branch nests under it.
-4. **Then it pulls the latest**: `git fetch origin`, and the checkout is fast-forwarded to its upstream when that loses
-   nothing. With uncommitted changes or local commits not on origin it is left alone, and a notification says why.
+4. **Then it fetches origin**, so the branch's ahead/behind is current. It never pulls on its own (an agent may be
+   working in that checkout): when the branch is behind, the chip shows **↓N** (below).
 
 ### Pull the shown space
 
 When the space you're looking at is behind its upstream, the chip shows **↓N** next to the branch icon (the same
-count as the Spaces sidebar). Click it to `git fetch origin` and fast-forward the checkout. As with the picker, it
-won't pull over uncommitted changes or local commits that aren't on origin; a notification says why.
+count as the Spaces sidebar). Click it to `git fetch origin` and fast-forward the checkout. It won't pull over
+uncommitted changes or local commits that aren't on origin; a notification says why. Repos without an `origin`
+remote are never fetched (the picker says "No origin remote").
 
 ## Requirements
 

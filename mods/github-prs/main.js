@@ -7,10 +7,11 @@
 // And the repo → branch picker (GitHub Desktop style): opened as a dialog, `props().picker` is set (lib/picker.js).
 import { View, div, svg, image } from "gpui-kit";
 import { Avatar, AvatarFallback, AvatarImage, Popover, Input, InputState, ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { exec, theme, appHome, props, shared, setShared, openOverlay, closeOverlay, knownAgents, pickFolder, nextCommand } from "herdr";
+import { exec, theme, appHome, props, shared, setShared, openOverlay, closeOverlay, knownAgents, pickFolder, nextCommand, spaces, panes } from "herdr";
 import { isNewer, parseList, summarize } from "./lib/model.js";
 import { KEY_ACTIVE, KEY_PREFS, currentLogin, finishedWorktrees, gh, openPr, prefs, removeWorktree, rootsOf, setRoots } from "./lib/actions.js";
 import { Picker } from "./lib/picker.js";
+import { spaceCwd } from "./lib/repo.js";
 import { KEY_BRANCH_REQ, openBranch, pullCheckout, shownCheckout } from "./lib/branches.js";
 
 const MOD = "github-prs";
@@ -31,7 +32,7 @@ const CARD_INSET = 12;          // card padding (10) + border (1) + row margin (
 const menuHeight = (agents) => Math.min(491, 90 + (2 + agents) * 31); // browser + terminal rows, then the agents
 const MAX_LIST_H = 640;        // px; the list scrolls past this (a mod can't read the window height)
 const HEAD_H = 24, ROW_H = 46, SECTION_GAP = 21; // estimates that size the list to its rows
-const HERE_EVERY = 3000;        // ms between re-reads of the shown space's ahead/behind (the ↓N pull button)
+const HERE_EVERY = 30 * 1000;   // ms between re-reads of the shown space's ahead/behind (the ↓N pull button); a space switch re-reads at once
 const OPEN_DELAY = 350;        // ms, so passing over the bar doesn't flash the card
 const CLOSE_DELAY = 300;       // ms, lets the pointer cross from the bar to the card
 
@@ -92,22 +93,32 @@ export default class GithubPrs extends View {
     cx.timer.every(6 * 60 * 60 * 1000, (cx) => this.checkUpdate(cx));
     cx.timer.every(60 * 1000, (cx) => { if (Date.now() - this.fetchedAt >= prefs().everyMin * 60 * 1000) this.fetch(cx); });
     this.here = null;      // the shown space's checkout: { path, label, ahead, behind } (lib/branches.js shownCheckout)
-    this.hereAt = 0; this.pulling = false;
-    this.checkHere(cx);
-    cx.timer.every(HERE_EVERY, (cx) => this.checkHere(cx));
+    this.hereKey = null;   // the shown space and its folder when last checked; render() re-checks when it changes
+    this.checking = false; this.recheck = false; this.pulling = false;
+    cx.timer.every(HERE_EVERY, (cx) => this.checkHere(cx)); // local refs also move on a commit or fetch made elsewhere
     cx.timer.every(400, () => { if (this.kbd && this.panel === "list" && !this.menuUp() && !this.handle.is_focused()) this.handle.focus(); }); // back from the menu
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "toggle") this.toggleKeyboard(cx); else if (c === "branches") this.openPicker(cx); } });
   }
 
   // ---------- pull the shown space ----------
 
-  // Re-read the shown space's ahead/behind (local refs only, cheap); redraw when it changed.
+  // Re-read the shown space's ahead/behind (local refs only); redraw when it changed.
+  // One at a time: a call during a check runs once more after it, so a slow repo still gets its answer.
   checkHere(cx) {
-    const at = ++this.hereAt;
-    shownCheckout().then((c) => {
-      if (at !== this.hereAt) return; // a newer check started meanwhile
+    if (this.checking) { this.recheck = true; return; }
+    this.checking = true; this.recheck = false;
+    shownCheckout().catch(() => null).then((c) => {
+      this.checking = false;
       if (JSON.stringify(c) !== JSON.stringify(this.here)) { this.here = c; cx.notify(); }
-    }, () => {});
+      if (this.recheck) this.checkHere(cx);
+    });
+  }
+
+  // render() runs when spaces or panes change: re-check right away when the shown space or its folder did.
+  watchHere(cx) {
+    const s = spaces().find((x) => x.active);
+    const key = s ? `${s.id}\t${spaceCwd(s, panes())}` : "";
+    if (key !== this.hereKey) { this.hereKey = key; this.checkHere(cx); }
   }
 
   pullHere(cx) {
@@ -296,7 +307,7 @@ export default class GithubPrs extends View {
     this.updating = true;
     cx.notify();
     cx.spawn(async (cx) => {
-      const r = await exec("sh", [`${appHome()}/mods/${MOD}/helpers/update.sh`, this.latest, `${appHome()}/mods/${MOD}`, REPO, prefs().account], { timeout: 120000 }).catch((e) => ({ code: -1, stderr: String(e?.message ?? e) }));
+      const r = await exec("sh", [`${appHome()}/mods/${MOD}/helpers/update.sh`, this.latest, `${appHome()}/mods/${MOD}`], { timeout: 120000 }).catch((e) => ({ code: -1, stderr: String(e?.message ?? e) }));
       if (r.code !== 0) this.error = `Update failed: ${(r.stderr || "unknown error").trim().split("\n").pop()}`;
       this.updating = false;
       cx.notify();
@@ -676,6 +687,7 @@ export default class GithubPrs extends View {
       this.seenBranchReq = breq.at;
       cx.spawn(async () => openBranch(breq.repo, breq.branch));
     }
+    this.watchHere(cx);
     try { const v = window.viewport_size(); this.vw = v.width; this.vh = v.height; } catch { /* keep the last size */ }
     return this.renderBar();
   }

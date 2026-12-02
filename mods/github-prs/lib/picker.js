@@ -9,12 +9,15 @@ import { KEY_BRANCH_REQ, fetchOrigin, listBranches, listRepos, repoRoots } from 
 
 const tilde = (p) => (p.startsWith(home()) ? `~${p.slice(home().length)}` : p);
 const LAST_REPO = "github-prs.picker.repo"; // localStorage: the last repo picked, preselected next time
+const NO_ORIGIN = -1;
 
 export class Picker {
   constructor(cx) {
     this.step = "repos";
     this.repos = null; this.branches = null; this.repo = null;
-    this.error = ""; this.fetching = false; this.fetched = 0;
+    this.error = "";
+    this.fetching = new Set(); // repo paths with a fetch running
+    this.fetched = new Map();  // repo path → NO_ORIGIN, or when its last fetch finished
     this.at = 0; this.text = "";
     this.handle = cx.focus_handle();
     this.scroll = ScrollHandle.new();
@@ -72,19 +75,23 @@ export class Picker {
     const repo = this.repo;
     cx.spawn(async (cx) => {
       try { const list = await listBranches(repo.path); if (this.repo === repo) this.branches = list; }
-      catch (e) { this.error = String(e?.message ?? e); this.branches ??= []; }
+      catch (e) { if (this.repo === repo) { this.error = String(e?.message ?? e); this.branches ??= []; } }
       cx.notify();
     });
   }
 
+  // Per repo: leaving one mid-fetch and opening another fetches that one too.
   fetch(cx) {
-    if (this.fetching) return;
     const repo = this.repo;
-    this.fetching = true;
+    if (this.fetching.has(repo.path) || this.fetched.get(repo.path) === NO_ORIGIN) return;
+    this.fetching.add(repo.path);
     cx.spawn(async (cx) => {
-      try { await fetchOrigin(repo.path); this.fetched = Date.now(); if (this.repo === repo) this.load(cx); }
-      catch (e) { if (this.repo === repo) this.error = `Fetch failed: ${String(e?.message ?? e).split("\n").pop()}`; }
-      this.fetching = false;
+      try {
+        const did = await fetchOrigin(repo.path);
+        this.fetched.set(repo.path, did ? Date.now() : NO_ORIGIN);
+        if (did && this.repo === repo) this.load(cx);
+      } catch (e) { if (this.repo === repo) this.error = `Fetch failed: ${String(e?.message ?? e).split("\n").pop()}`; }
+      this.fetching.delete(repo.path);
       cx.notify();
     });
   }
@@ -142,9 +149,11 @@ export class Picker {
     const list = repos ? this.repos : this.branches;
     const rows = this.shown();
     const title = repos ? "Open a repository" : this.repo.name;
+    const fetching = !repos && this.fetching.has(this.repo.path);
+    const fetched = repos ? 0 : (this.fetched.get(this.repo.path) ?? 0);
     const status = repos
       ? (this.repos ? `${rows.length} in ${repoRoots().map(tilde).join(", ")}` : "")
-      : this.fetching ? "Fetching origin…" : this.fetched ? "Fetched just now" : "";
+      : fetching ? "Fetching origin…" : fetched === NO_ORIGIN ? "No origin remote" : fetched ? "Fetched just now" : "";
     return v_flex().id("gp-picker").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().p(14).gap(10).bg(t.popover).text_size(13)
       .child(h_flex().gap(8).items_center().h(24)
@@ -152,10 +161,10 @@ export class Picker {
           .hover((s) => s.bg(t.hover)).tooltip("Back to repositories (esc)").on_click((_e, cx) => this.back(cx))
           .child(svg("mods/github-prs/icons/back.svg").size(14).text_color(t.muted))))
         .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(title))
-        .when(!repos, (e) => e.child(div().id("pk-fetch").px(8).h(24).flex().items_center().gap(6).rounded(5).border(1).border_color(t.border)
+        .when(!repos && fetched !== NO_ORIGIN, (e) => e.child(div().id("pk-fetch").px(8).h(24).flex().items_center().gap(6).rounded(5).border(1).border_color(t.border)
           .text_size(11.5).text_color(t.muted).tooltip("git fetch --prune origin")
-          .when(!this.fetching, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.fetch(cx)))
-          .child(svg("mods/github-prs/icons/refresh.svg").size(12).text_color(t.muted).when(this.fetching, (e) => e.spin(900)))
+          .when(!fetching, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.fetch(cx)))
+          .child(svg("mods/github-prs/icons/refresh.svg").size(12).text_color(t.muted).when(fetching, (e) => e.spin(900)))
           .child("Fetch origin"))))
       .child(Input.new(this.input).h(32).px(10).items_center().rounded(6).border(1).border_color(t.input).bg(t.background).text_color(t.foreground))
       .child(div().relative().flex_1().min_h(0)

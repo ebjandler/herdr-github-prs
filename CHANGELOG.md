@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Repo & branch picker** (GitHub Desktop style): the branch icon on the chip, **Open repository branch…** in the
+  palette, or `github-prs.branches` in `keys.json`. Pick a repo from your git folders, then a branch (local and
+  origin's, with ahead/behind); it opens as a space nested under the repo, in its own worktree when it isn't the
+  repo folder's branch. Opening fetches origin but never pulls.
+- **↓N on the chip** when the shown space is behind its upstream: click it to fetch and fast-forward, unless
+  that would lose uncommitted changes or local-only commits.
 - The card offers **Update to vX** when a newer GitHub release exists (checked at start and every 6 hours).
   One click downloads it, checks it loads, and replaces the mod's files. Releases must bump `VERSION` in `main.js`.
 

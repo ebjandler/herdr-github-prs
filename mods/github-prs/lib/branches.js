@@ -38,27 +38,30 @@ export async function listBranches(main) {
 }
 
 // Like Desktop's "Fetch origin": updates the remote branches (and ahead/behind) without touching any checkout.
+// False when the repo has no origin remote (nothing to fetch).
 export async function fetchOrigin(main) {
+  if (!(await git(main, ["remote", "get-url", "origin"])).ok) return false;
   const r = await git(main, ["fetch", "--prune", "origin"], 180_000);
   if (!r.ok) throw new Error(r.err || "git fetch failed");
+  return true;
 }
 
 // Fetch, retrying once: the picker's own background fetch may still hold origin's ref locks.
+// True: fetched; false: no origin; null: the fetch failed.
 async function fetchFresh(main) {
-  try { await fetchOrigin(main); return true; }
-  catch { await new Promise((r) => exec("sleep", ["2"]).then(r, r)); return fetchOrigin(main).then(() => true, () => false); }
+  try { return await fetchOrigin(main); }
+  catch { await new Promise((r) => exec("sleep", ["2"]).then(r, r)); return fetchOrigin(main).catch(() => null); }
 }
 
 // Fast-forward a checkout to its upstream when that loses nothing (clean, no local-only commits); else say why not.
-// `quiet` false: also say so when there's nothing to pull (a click asked for it).
-async function pullLatest(path, label, quiet = true) {
+async function pullLatest(path, label) {
   const up = await git(path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]);
-  if (!up.ok) return quiet ? undefined : notify({ title: `${label}: not updated`, body: "The branch has no upstream to pull from.", level: "warning", timeout: 8000 });
+  if (!up.ok) return notify({ title: `${label}: not updated`, body: "The branch has no upstream to pull from.", level: "warning", timeout: 8000 });
   const counts = await git(path, ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]);
   const [ahead, behind] = counts.out.split(/\s+/).map(Number);
   const status = await git(path, ["status", "--porcelain", "--untracked-files=no"]);
   const plan = pullPlan({ upstream: up.out, ahead, behind, dirty: status.out ? status.out.split("\n").length : 0 });
-  if (!plan) return quiet ? undefined : notify({ title: `${label}: already up to date`, level: "success", timeout: 4000 });
+  if (!plan) return notify({ title: `${label}: already up to date`, level: "success", timeout: 4000 });
   if (plan !== "pull") return notify({ title: `${label}: not updated`, body: plan, level: "warning", timeout: 10000 });
   const r = await git(path, ["merge", "--ff-only", "@{upstream}"], 120_000);
   if (!r.ok) return fail(`${label}: pull failed`, r.err);
@@ -76,7 +79,8 @@ function show(path, all, focus = true) {
 // - the branch the repo folder is on → the repo's own space
 // - a branch with a worktree → that worktree's space
 // - otherwise a new worktree (a branch only on origin gets a local branch tracking it) in a new space.
-// Then it fetches origin and fast-forwards the checkout to it when that's safe (see pullLatest).
+// Then it fetches origin, so the chip's ↓N shows what there is to pull; it never pulls on its own
+// (an agent may be working in that checkout).
 // The repo's own space is opened first so the branch nests under it.
 export async function openBranch(repo, b) {
   const label = `${repo.name} · ${b.name}`;
@@ -94,11 +98,10 @@ export async function openBranch(repo, b) {
       if (!r.ok) return fail(`Can't check out ${label}`, r.err);
       wts = await worktreesOf(repo.path).catch(() => [...wts, { path: at, branch: b.name }]);
     }
-    // The space first, so the click feels instant; then the latest from origin.
+    // The space first, so the click feels instant; then what's new on origin.
     if (at !== repo.path) show(repo.path, all(), false);
     show(at, all());
-    if (!(await fetchFresh(repo.path))) return notify({ title: `${label}: couldn't fetch origin`, body: "Opened as it is locally.", level: "warning", timeout: 8000 });
-    await pullLatest(at, label);
+    if ((await fetchFresh(repo.path)) === null) notify({ title: `${label}: couldn't fetch origin`, body: "Opened as it is locally.", level: "warning", timeout: 8000 });
   } catch (e) {
     fail(`Can't open ${label}`, e?.message ?? e);
   }
@@ -128,8 +131,9 @@ export async function shownCheckout() {
   }
 }
 
-// The chip's ↓N: fetch origin, then fast-forward the checkout when that's safe; a notification says how it went.
+// The chip's ↓N: fetch origin (if there is one), then fast-forward the checkout when that's safe;
+// a notification says how it went.
 export async function pullCheckout(c) {
-  if (!(await fetchFresh(c.path))) return notify({ title: `${c.label}: couldn't fetch origin`, level: "warning", timeout: 8000 });
-  await pullLatest(c.path, c.label, false);
+  if ((await fetchFresh(c.path)) === null) return notify({ title: `${c.label}: couldn't fetch origin`, level: "warning", timeout: 8000 });
+  await pullLatest(c.path, c.label);
 }
