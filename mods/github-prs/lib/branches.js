@@ -1,7 +1,7 @@
 // Impure: the GitHub Desktop-style picker's git work. Pick a repo from your git folders, pick a branch,
 // and it opens as a Herdr space nested under the repo's (each branch in its own worktree).
 import { exec, run, notify, spaces, panes, home, appHome } from "herdr";
-import { parseBranches, parseRepos, parseWorktrees, pullPlan, spaceFor, worktreePath } from "./repo.js";
+import { parseBranches, parseRepos, parseWorktrees, pullPlan, spaceCwd, spaceFor, worktreePath } from "./repo.js";
 import { currentLogin, prefs, rootsOf } from "./actions.js";
 
 const MOD = "github-prs";
@@ -50,14 +50,15 @@ async function fetchFresh(main) {
 }
 
 // Fast-forward a checkout to its upstream when that loses nothing (clean, no local-only commits); else say why not.
-async function pullLatest(path, label) {
+// `quiet` false: also say so when there's nothing to pull (a click asked for it).
+async function pullLatest(path, label, quiet = true) {
   const up = await git(path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]);
-  if (!up.ok) return;
+  if (!up.ok) return quiet ? undefined : notify({ title: `${label}: not updated`, body: "The branch has no upstream to pull from.", level: "warning", timeout: 8000 });
   const counts = await git(path, ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]);
   const [ahead, behind] = counts.out.split(/\s+/).map(Number);
   const status = await git(path, ["status", "--porcelain", "--untracked-files=no"]);
   const plan = pullPlan({ upstream: up.out, ahead, behind, dirty: status.out ? status.out.split("\n").length : 0 });
-  if (!plan) return;
+  if (!plan) return quiet ? undefined : notify({ title: `${label}: already up to date`, level: "success", timeout: 4000 });
   if (plan !== "pull") return notify({ title: `${label}: not updated`, body: plan, level: "warning", timeout: 10000 });
   const r = await git(path, ["merge", "--ff-only", "@{upstream}"], 120_000);
   if (!r.ok) return fail(`${label}: pull failed`, r.err);
@@ -101,4 +102,34 @@ export async function openBranch(repo, b) {
   } catch (e) {
     fail(`Can't open ${label}`, e?.message ?? e);
   }
+}
+
+// ---------- pull the shown space ----------
+
+// The shown space's checkout and how far it is from its upstream, from local refs (no fetch):
+// { path, label, ahead, behind }, or null when the space isn't a git checkout on this machine.
+export async function shownCheckout() {
+  const s = spaces().find((x) => x.active);
+  const cwd = s && !s.machine ? spaceCwd(s, panes()) : "";
+  if (!cwd) return null;
+  try {
+    const [top, common, branch, counts] = await Promise.all([
+      git(cwd, ["rev-parse", "--show-toplevel"]),
+      git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]),
+      git(cwd, ["symbolic-ref", "--short", "-q", "HEAD"]),
+      git(cwd, ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]),
+    ]);
+    if (!top.ok) return null;
+    const repo = common.ok ? common.out.replace(/\/\.git$/, "").split("/").pop() : top.out.split("/").pop();
+    const [ahead = 0, behind = 0] = counts.ok ? counts.out.split(/\s+/).map(Number) : [];
+    return { path: top.out, label: `${repo} · ${branch.ok ? branch.out : "detached"}`, ahead, behind };
+  } catch {
+    return null;
+  }
+}
+
+// The chip's ↓N: fetch origin, then fast-forward the checkout when that's safe; a notification says how it went.
+export async function pullCheckout(c) {
+  if (!(await fetchFresh(c.path))) return notify({ title: `${c.label}: couldn't fetch origin`, level: "warning", timeout: 8000 });
+  await pullLatest(c.path, c.label, false);
 }

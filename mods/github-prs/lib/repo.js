@@ -33,10 +33,15 @@ const inside = (p, dir) => p === dir || p.startsWith(dir + "/");
 export function spaceFor(path, allPaths, spaceList, paneList) {
   return spaceList.find((s) => {
     if (s.machine) return false;
-    const tabs = new Set((s.tabs ?? []).map((c) => c.id));
-    const at = (paneList.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder || "").replace(/\\/g, "/");
+    const at = spaceCwd(s, paneList);
     return at && inside(at, path) && !allPaths.some((p) => p !== path && p.length > path.length && inside(at, p));
   });
+}
+
+// Where a space is: its first terminal's folder now, else the folder it was opened in ("" when neither).
+export function spaceCwd(space, paneList) {
+  const tabs = new Set((space.tabs ?? []).map((c) => c.id));
+  return (paneList.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || space.folder || "").replace(/\\/g, "/");
 }
 
 // ---------- repo & branch picker ----------

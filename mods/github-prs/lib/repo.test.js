@@ -1,6 +1,6 @@
 // Run: node lib/repo.test.js
 import assert from "node:assert";
-import { slugFromRemote, parseWorktrees, branchFor, worktreePath, spaceFor, parseRepos, parseBranches, fuzzy, ago, pullPlan } from "./repo.js";
+import { slugFromRemote, parseWorktrees, branchFor, worktreePath, spaceFor, spaceCwd, parseRepos, parseBranches, fuzzy, ago, pullPlan } from "./repo.js";
 
 assert.equal(slugFromRemote("git@github.com:Acme/widgets.git"), "acme/widgets");
 assert.equal(slugFromRemote("https://github.com/o/r"), "o/r");
@@ -22,6 +22,9 @@ const all = ["/r/main", "/w/x"];
 assert.equal(spaceFor("/w/x", all, spaces, panes).id, "s2");          // pane inside the worktree
 assert.equal(spaceFor("/r/main", all, spaces, panes).id, "s1");
 assert.equal(spaceFor("/w/feat", all, spaces, panes), undefined);     // no space open: caller makes one
+assert.equal(spaceCwd(spaces[1], panes), "/w/x/sub");                 // its first terminal, not where it opened
+assert.equal(spaceCwd(spaces[2], panes), "/w/x");                     // no terminal: the folder it opened in
+assert.equal(spaceCwd({ tabs: [] }, panes), "");
 const repos = parseRepos("/g/zeta\tmain\tgit@github.com:o/Zeta.git\n/g/alpha\t\t\n");
 assert.deepEqual(repos, [{ path: "/g/alpha", name: "alpha", branch: null, slug: null }, { path: "/g/zeta", name: "zeta", branch: "main", slug: "o/zeta" }]);
 

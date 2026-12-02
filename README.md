@@ -32,6 +32,12 @@ GitHub Desktop-style: click the branch icon on the chip (or run **Open repositor
 4. **Then it pulls the latest**: `git fetch origin`, and the checkout is fast-forwarded to its upstream when that loses
    nothing. With uncommitted changes or local commits not on origin it is left alone, and a notification says why.
 
+### Pull the shown space
+
+When the space you're looking at is behind its upstream, the chip shows **↓N** next to the branch icon (the same
+count as the Spaces sidebar). Click it to `git fetch origin` and fast-forward the checkout. As with the picker, it
+won't pull over uncommitted changes or local commits that aren't on origin; a notification says why.
+
 ## Requirements
 
 - Herdr desktop app (tested with 0.1.14). Needs Herdr's shipped `workspace-chrome` mod (for one icon).

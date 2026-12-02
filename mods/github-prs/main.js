@@ -11,7 +11,7 @@ import { exec, theme, appHome, props, shared, setShared, openOverlay, closeOverl
 import { isNewer, parseList, summarize } from "./lib/model.js";
 import { KEY_ACTIVE, KEY_PREFS, currentLogin, finishedWorktrees, gh, openPr, prefs, removeWorktree, rootsOf, setRoots } from "./lib/actions.js";
 import { Picker } from "./lib/picker.js";
-import { KEY_BRANCH_REQ, openBranch } from "./lib/branches.js";
+import { KEY_BRANCH_REQ, openBranch, pullCheckout, shownCheckout } from "./lib/branches.js";
 
 const MOD = "github-prs";
 const VERSION = "0.1.0";       // bump with each release tag; the card offers newer GitHub releases
@@ -31,6 +31,7 @@ const CARD_INSET = 12;          // card padding (10) + border (1) + row margin (
 const menuHeight = (agents) => Math.min(491, 90 + (2 + agents) * 31); // browser + terminal rows, then the agents
 const MAX_LIST_H = 640;        // px; the list scrolls past this (a mod can't read the window height)
 const HEAD_H = 24, ROW_H = 46, SECTION_GAP = 21; // estimates that size the list to its rows
+const HERE_EVERY = 3000;        // ms between re-reads of the shown space's ahead/behind (the ↓N pull button)
 const OPEN_DELAY = 350;        // ms, so passing over the bar doesn't flash the card
 const CLOSE_DELAY = 300;       // ms, lets the pointer cross from the bar to the card
 
@@ -90,8 +91,30 @@ export default class GithubPrs extends View {
     this.checkUpdate(cx);
     cx.timer.every(6 * 60 * 60 * 1000, (cx) => this.checkUpdate(cx));
     cx.timer.every(60 * 1000, (cx) => { if (Date.now() - this.fetchedAt >= prefs().everyMin * 60 * 1000) this.fetch(cx); });
+    this.here = null;      // the shown space's checkout: { path, label, ahead, behind } (lib/branches.js shownCheckout)
+    this.hereAt = 0; this.pulling = false;
+    this.checkHere(cx);
+    cx.timer.every(HERE_EVERY, (cx) => this.checkHere(cx));
     cx.timer.every(400, () => { if (this.kbd && this.panel === "list" && !this.menuUp() && !this.handle.is_focused()) this.handle.focus(); }); // back from the menu
     cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "toggle") this.toggleKeyboard(cx); else if (c === "branches") this.openPicker(cx); } });
+  }
+
+  // ---------- pull the shown space ----------
+
+  // Re-read the shown space's ahead/behind (local refs only, cheap); redraw when it changed.
+  checkHere(cx) {
+    const at = ++this.hereAt;
+    shownCheckout().then((c) => {
+      if (at !== this.hereAt) return; // a newer check started meanwhile
+      if (JSON.stringify(c) !== JSON.stringify(this.here)) { this.here = c; cx.notify(); }
+    }, () => {});
+  }
+
+  pullHere(cx) {
+    const c = this.here;
+    if (!c || this.pulling) return;
+    this.pulling = true; cx.notify();
+    pullCheckout(c).finally(() => { this.pulling = false; this.checkHere(cx); cx.notify(); });
   }
 
   // The PR card draws above dialogs, so it closes first.
@@ -308,6 +331,14 @@ export default class GithubPrs extends View {
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // not a window drag
         .on_click((_e, cx) => { cx.stop_propagation(); this.openPicker(cx); })
         .child(svg("mods/workspace-chrome/branch.svg").size(this.top ? 14 : 12).text_color(t.muted)))
+      // The shown space is behind its upstream: ↓N, a click pulls it (like the Spaces sidebar's ↓N, but clickable).
+      .when(this.here?.behind > 0, (e) => e.child(div().id("gp-pull").flex_none().flex().items_center().px(4).mr(8).h(20).rounded(4)
+        .text_color(this.pulling ? t.dim : (t.ansi1 ?? t.blocked))
+        .tooltip(this.pulling ? `Pulling ${this.here.label}…` : `Pull ${this.here.behind} new commit${this.here.behind === 1 ? "" : "s"} into ${this.here.label}`)
+        .when(!this.pulling, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // not a window drag
+        .on_click((_e, cx) => { cx.stop_propagation(); this.pullHere(cx); })
+        .child(this.pulling ? "\u2193\u2026" : `\u2193${this.here.behind}`)))
       .child(Popover.new("gp-panel").anchor(this.top ? "top_right" : "bottom_right")
         .open(this.open).overlay_closable(!this.menuUp())
         .on_open_change((open, cx) => { if (!open && (this.menuUp() || Date.now() < this.keepOpenUntil)) return; // a press in the click menu is "outside" to the card
