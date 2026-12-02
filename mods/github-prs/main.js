@@ -4,15 +4,17 @@
 // offered for cleanup. Data comes from helpers/prs.sh (your own `gh` login); no token is read here.
 //
 // The same mod is also the click menu: opened as a popup, `props().pr` is set and it draws that.
+// And the repo → branch picker (GitHub Desktop style): opened as a dialog, `props().picker` is set (lib/picker.js).
 import { View, div, svg, image } from "gpui-kit";
 import { Avatar, AvatarFallback, AvatarImage, Popover, Input, InputState, ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { exec, theme, appHome, props, shared, setShared, openOverlay, closeOverlay, knownAgents, pickFolder, nextCommand } from "herdr";
 import { isNewer, parseList, summarize } from "./lib/model.js";
 import { KEY_ACTIVE, KEY_PREFS, currentLogin, finishedWorktrees, gh, openPr, prefs, removeWorktree, rootsOf, setRoots } from "./lib/actions.js";
+import { Picker } from "./lib/picker.js";
 
 const MOD = "github-prs";
-const VERSION = "0.1.0";       // bump with each release tag; the card offers newer GitHub releases
-const REPO = "geiratli/herdr-github-prs";
+const VERSION = "0.2.0";       // bump with each release tag; the card offers newer GitHub releases
+const REPO = "erica-precis/herdr-github-prs"; // private fork of geiratli/herdr-github-prs: updates come from here only
 const avatarPath = (login) => `data/${MOD}/avatars/${login}.png`;
 const KEY_REQ = `${MOD}.request`;  // the click menu asks the bar (which lives on) to do the work
 const KEY_BEAT = `${MOD}.menu-beat`;
@@ -41,6 +43,7 @@ const iconButton = (id, icon, label, onClick, t, enabled = true) =>
 
 export default class GithubPrs extends View {
   init(_props, cx) {
+    if (props()?.picker) { this.picker = new Picker(cx); return; }
     if (props()?.pr) return this.initMenu(cx);
     this.top = props()?.anchor === "top"; // layout prop: the block sits in the top bar, so everything opens downward
     this.reply = null;     // last raw GraphQL reply, so filter edits re-apply without a fetch
@@ -86,7 +89,11 @@ export default class GithubPrs extends View {
     cx.timer.every(6 * 60 * 60 * 1000, (cx) => this.checkUpdate(cx));
     cx.timer.every(60 * 1000, (cx) => { if (Date.now() - this.fetchedAt >= prefs().everyMin * 60 * 1000) this.fetch(cx); });
     cx.timer.every(400, () => { if (this.kbd && this.panel === "list" && !this.menuUp() && !this.handle.is_focused()) this.handle.focus(); }); // back from the menu
-    cx.spawn(async (cx) => { for (;;) { if (await nextCommand() === "toggle") this.toggleKeyboard(cx); } });
+    cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "toggle") this.toggleKeyboard(cx); else if (c === "branches") this.openPicker(); } });
+  }
+
+  openPicker() {
+    openOverlay({ mod: MOD, kind: "dialog", width: 580, height: 540, props: { picker: true } });
   }
 
   // ---------- keyboard ----------
@@ -260,7 +267,7 @@ export default class GithubPrs extends View {
     this.updating = true;
     cx.notify();
     cx.spawn(async (cx) => {
-      const r = await exec("sh", [`${appHome()}/mods/${MOD}/helpers/update.sh`, this.latest, `${appHome()}/mods/${MOD}`], { timeout: 120000 }).catch((e) => ({ code: -1, stderr: String(e?.message ?? e) }));
+      const r = await exec("sh", [`${appHome()}/mods/${MOD}/helpers/update.sh`, this.latest, `${appHome()}/mods/${MOD}`, REPO, prefs().account], { timeout: 120000 }).catch((e) => ({ code: -1, stderr: String(e?.message ?? e) }));
       if (r.code !== 0) this.error = `Update failed: ${(r.stderr || "unknown error").trim().split("\n").pop()}`;
       this.updating = false;
       cx.notify();
@@ -277,6 +284,10 @@ export default class GithubPrs extends View {
         .child(div().text_color(n ? color : t.dim).child(d ? String(n) : "—"))
         .child(div().text_size(this.top ? 11.5 : 10.5).text_color(t.dim).child(label));
     const content = h_flex().id("gp-content").gap(8).items_center().flex_none()
+      .child(div().id("gp-branches").flex().items_center().px(4).h(20).rounded(4).cursor_pointer().hover((s) => s.bg(t.hover))
+        .tooltip("Open a repo's branch as a space")
+        .on_click((_e, cx) => { cx.stop_propagation(); this.openPicker(); })
+        .child(svg("mods/workspace-chrome/branch.svg").size(this.top ? 14 : 12).text_color(t.muted)))
       .child(div().id("gp-logo").cursor_pointer().tooltip("Switch account")
         .on_click((_e, cx) => { cx.stop_propagation(); this.showAccounts(cx); })
         .child(svg(`mods/${MOD}/icons/github.svg`).size(this.top ? 16 : 14).text_color(t.muted)))
@@ -610,6 +621,7 @@ export default class GithubPrs extends View {
   }
 
   render(cx) {
+    if (this.picker) return this.picker.render();
     if (this.menu) return this.renderMenu();
     const req = shared(KEY_REQ);
     if (req && req.at !== this.seenReq) {

@@ -1,1 +1,6 @@
-{ "place": "none" }
+{
+  "place": "none",
+  "palette": [
+    { "title": "Open repository branch…", "command": "github-prs.branches", "words": "git branch repo checkout worktree desktop" }
+  ]
+}

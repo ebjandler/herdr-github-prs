@@ -14,6 +14,24 @@ in a git worktree made for its branch.
   `pr-<n>`) and its own Herdr space. Finished PRs are offered for cleanup.
 - **Accounts:** read PRs as any logged-in `gh` account, with per-account git folders and org/repo filters.
 
+## Repo & branch picker (this fork)
+
+GitHub Desktop-style: click the branch icon on the chip (or run **Open repository branch…** from the palette, or bind
+`github-prs.branches` in `keys.json`).
+
+1. **Pick a repository**: every git repo up to three levels inside your git folders (⚙ → Git folders; with none set,
+   `~/Documents/GitHub`), with its current branch. Type to filter.
+2. **Pick a branch**: local branches and `origin`'s, newest commit first, with ahead/behind. It runs
+   `git fetch --prune origin` as it opens (the **Fetch origin** button runs it again). Esc goes back.
+3. **Enter opens it as a space** nested under the repo in the Spaces sidebar:
+   - the branch the repo folder is on opens the repo's own space;
+   - a branch that already has a worktree opens that worktree's space;
+   - any other branch gets a worktree under `~/.herdr/worktrees/<repo>/<branch>` (or ⚙ → Worktree folder). A branch only
+     on origin gets a local branch tracking it; a local branch behind origin is fast-forwarded when it can be.
+   The repo's own space is opened too (in the background) if it isn't, so the branch nests under it.
+
+Updates are checked against this repo (`erica-precis/herdr-github-prs`), not upstream.
+
 ## Requirements
 
 - Herdr desktop app (tested with 0.1.14). Needs Herdr's shipped `workspace-chrome` mod (for one icon).

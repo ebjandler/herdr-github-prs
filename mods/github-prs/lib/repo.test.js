@@ -1,6 +1,6 @@
 // Run: node lib/repo.test.js
 import assert from "node:assert";
-import { slugFromRemote, parseWorktrees, branchFor, worktreePath, spaceFor } from "./repo.js";
+import { slugFromRemote, parseWorktrees, branchFor, worktreePath, spaceFor, parseRepos, parseBranches, fuzzy, ago } from "./repo.js";
 
 assert.equal(slugFromRemote("git@github.com:Acme/widgets.git"), "acme/widgets");
 assert.equal(slugFromRemote("https://github.com/o/r"), "o/r");
@@ -22,4 +22,27 @@ const all = ["/r/main", "/w/x"];
 assert.equal(spaceFor("/w/x", all, spaces, panes).id, "s2");          // pane inside the worktree
 assert.equal(spaceFor("/r/main", all, spaces, panes).id, "s1");
 assert.equal(spaceFor("/w/feat", all, spaces, panes), undefined);     // no space open: caller makes one
+const repos = parseRepos("/g/zeta\tmain\tgit@github.com:o/Zeta.git\n/g/alpha\t\t\n");
+assert.deepEqual(repos, [{ path: "/g/alpha", name: "alpha", branch: null, slug: null }, { path: "/g/zeta", name: "zeta", branch: "main", slug: "o/zeta" }]);
+
+const refs = [
+  "refs/heads/main\t100\t[behind 2]",
+  "refs/remotes/origin/main\t300\t",
+  "refs/remotes/origin/HEAD\t300\t",
+  "refs/heads/old\t50\t",
+  "refs/remotes/origin/new-thing\t200\t",
+  "refs/remotes/upstream/ignored\t999\t",
+  "refs/heads/feat/x\t150\t[ahead 1]",
+].join("\n");
+const br = parseBranches(refs, [{ path: "/r/main", branch: "main" }, { path: "/w/x", branch: "feat/x" }], "/r/main");
+assert.deepEqual(br.map((b) => b.name), ["main", "new-thing", "feat/x", "old"]);
+assert.deepEqual(br[0], { name: "main", local: true, remote: true, at: 300, track: "behind 2", worktree: "/r/main", current: true });
+assert.deepEqual(br[1], { name: "new-thing", local: false, remote: true, at: 200, track: "", worktree: null, current: false });
+assert.equal(br[2].worktree, "/w/x");
+assert.equal(br[2].track, "ahead 1");
+
+assert.deepEqual(fuzzy(["feat/login-fix", "main", "fix/logout"], "fix log", (x) => x), ["feat/login-fix", "fix/logout"]);
+assert.equal(fuzzy([1, 2], "  ", String).length, 2);
+assert.equal(ago(1000, 1000 + 3 * 86400), "3d ago");
+assert.equal(ago(1000, 1010), "just now");
 console.log("ok");
