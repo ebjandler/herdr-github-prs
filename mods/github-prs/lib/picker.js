@@ -3,9 +3,9 @@
 // from origin in the background like GitHub Desktop. Enter opens the branch as a space (see branches.js).
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar, ScrollHandle } from "gpui-base";
-import { theme, props, closeOverlay, home } from "herdr";
+import { theme, props, closeOverlay, home, setShared } from "herdr";
 import { ago, fuzzy } from "./repo.js";
-import { fetchOrigin, listBranches, listRepos, openBranch, repoRoots } from "./branches.js";
+import { KEY_BRANCH_REQ, fetchOrigin, listBranches, listRepos, repoRoots } from "./branches.js";
 
 const tilde = (p) => (p.startsWith(home()) ? `~${p.slice(home().length)}` : p);
 const LAST_REPO = "github-prs.picker.repo"; // localStorage: the last repo picked, preselected next time
@@ -92,8 +92,9 @@ export class Picker {
   pick(cx, item = this.shown()[this.at]) {
     if (!item) return;
     if (this.step === "repos") return this.openRepo(item, cx);
+    // The bar does the work: closing this dialog cancels anything it still has running.
+    setShared(KEY_BRANCH_REQ, { at: Date.now(), repo: this.repo, branch: item });
     this.close();
-    openBranch(this.repo, item);
   }
 
   key(e, cx) {

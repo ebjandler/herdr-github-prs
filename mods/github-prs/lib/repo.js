@@ -84,3 +84,11 @@ export const ago = (ts, now = Date.now() / 1000) => {
   for (const [n, u] of [[31536000, "y"], [2592000, "mo"], [604800, "w"], [86400, "d"], [3600, "h"], [60, "m"]]) if (s >= n) return `${Math.floor(s / n)}${u} ago`;
   return ts ? "just now" : "";
 };
+
+// Whether to fast-forward a checkout to its upstream: "pull", null (nothing to do), or why not (shown to the person).
+export function pullPlan({ upstream, ahead = 0, behind = 0, dirty = 0 }) {
+  if (!upstream || !behind) return null;
+  if (ahead) return `${ahead} local commit${ahead === 1 ? "" : "s"} not on ${upstream} (diverged), so not pulled`;
+  if (dirty) return `${dirty} uncommitted change${dirty === 1 ? "" : "s"}, so ${behind} new commit${behind === 1 ? "" : "s"} not pulled`;
+  return "pull";
+}

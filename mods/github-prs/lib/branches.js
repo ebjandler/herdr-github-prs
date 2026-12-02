@@ -1,10 +1,11 @@
 // Impure: the GitHub Desktop-style picker's git work. Pick a repo from your git folders, pick a branch,
 // and it opens as a Herdr space nested under the repo's (each branch in its own worktree).
 import { exec, run, notify, spaces, panes, home, appHome } from "herdr";
-import { parseBranches, parseRepos, parseWorktrees, spaceFor, worktreePath } from "./repo.js";
+import { parseBranches, parseRepos, parseWorktrees, pullPlan, spaceFor, worktreePath } from "./repo.js";
 import { currentLogin, prefs, rootsOf } from "./actions.js";
 
 const MOD = "github-prs";
+export const KEY_BRANCH_REQ = `${MOD}.branch-request`; // the picker asks the bar (which lives on) to open a branch
 
 const git = async (cwd, args, timeout) => {
   const r = await exec("git", args, { cwd, timeout });
@@ -42,6 +43,27 @@ export async function fetchOrigin(main) {
   if (!r.ok) throw new Error(r.err || "git fetch failed");
 }
 
+// Fetch, retrying once: the picker's own background fetch may still hold origin's ref locks.
+async function fetchFresh(main) {
+  try { await fetchOrigin(main); return true; }
+  catch { await new Promise((r) => exec("sleep", ["2"]).then(r, r)); return fetchOrigin(main).then(() => true, () => false); }
+}
+
+// Fast-forward a checkout to its upstream when that loses nothing (clean, no local-only commits); else say why not.
+async function pullLatest(path, label) {
+  const up = await git(path, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]);
+  if (!up.ok) return;
+  const counts = await git(path, ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]);
+  const [ahead, behind] = counts.out.split(/\s+/).map(Number);
+  const status = await git(path, ["status", "--porcelain", "--untracked-files=no"]);
+  const plan = pullPlan({ upstream: up.out, ahead, behind, dirty: status.out ? status.out.split("\n").length : 0 });
+  if (!plan) return;
+  if (plan !== "pull") return notify({ title: `${label}: not updated`, body: plan, level: "warning", timeout: 10000 });
+  const r = await git(path, ["merge", "--ff-only", "@{upstream}"], 120_000);
+  if (!r.ok) return fail(`${label}: pull failed`, r.err);
+  notify({ title: `${label}: pulled ${behind} new commit${behind === 1 ? "" : "s"}`, level: "success", timeout: 5000 });
+}
+
 // The space showing a checkout, or a new one there. Unnamed, so Herdr names it after the folder and nests worktrees.
 function show(path, all, focus = true) {
   const s = spaceFor(path, all, spaces(), panes());
@@ -52,15 +74,15 @@ function show(path, all, focus = true) {
 // Open `b` (from listBranches) of `repo` (from listRepos):
 // - the branch the repo folder is on → the repo's own space
 // - a branch with a worktree → that worktree's space
-// - otherwise a new worktree (a branch only on origin gets a local branch tracking it), fast-forwarded to
-//   origin when it can be, in a new space. The repo's own space is opened first so the branch nests under it.
+// - otherwise a new worktree (a branch only on origin gets a local branch tracking it) in a new space.
+// Then it fetches origin and fast-forwards the checkout to it when that's safe (see pullLatest).
+// The repo's own space is opened first so the branch nests under it.
 export async function openBranch(repo, b) {
   const label = `${repo.name} · ${b.name}`;
   try {
     let wts = await worktreesOf(repo.path);
     const all = () => wts.map((w) => w.path);
-    if (b.current) return show(repo.path, all());
-    let at = wts.find((w) => w.branch === b.name)?.path;
+    let at = b.current ? repo.path : wts.find((w) => w.branch === b.name)?.path;
     if (!at) {
       at = worktreePath(home(), repo.name, b.name, prefs().worktreeDir);
       notify({ title: `Checking out ${label}`, body: at, level: "info", timeout: 5000 });
@@ -69,12 +91,13 @@ export async function openBranch(repo, b) {
         : ["worktree", "add", "--track", "-b", b.name, at, `origin/${b.name}`];
       const r = await git(repo.path, add, 600_000);
       if (!r.ok) return fail(`Can't check out ${label}`, r.err);
-      // A local branch behind origin: bring it up to date, as long as that's a fast-forward.
-      if (b.local && /behind/.test(b.track) && !/ahead/.test(b.track)) await git(at, ["merge", "--ff-only", "@{upstream}"], 120_000);
       wts = await worktreesOf(repo.path).catch(() => [...wts, { path: at, branch: b.name }]);
     }
-    show(repo.path, all(), false);
+    // The space first, so the click feels instant; then the latest from origin.
+    if (at !== repo.path) show(repo.path, all(), false);
     show(at, all());
+    if (!(await fetchFresh(repo.path))) return notify({ title: `${label}: couldn't fetch origin`, body: "Opened as it is locally.", level: "warning", timeout: 8000 });
+    await pullLatest(at, label);
   } catch (e) {
     fail(`Can't open ${label}`, e?.message ?? e);
   }

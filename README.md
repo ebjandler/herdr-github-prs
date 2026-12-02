@@ -27,8 +27,10 @@ GitHub Desktop-style: click the branch icon on the chip (or run **Open repositor
    - the branch the repo folder is on opens the repo's own space;
    - a branch that already has a worktree opens that worktree's space;
    - any other branch gets a worktree under `~/.herdr/worktrees/<repo>/<branch>` (or ⚙ → Worktree folder). A branch only
-     on origin gets a local branch tracking it; a local branch behind origin is fast-forwarded when it can be.
+     on origin gets a local branch tracking it.
    The repo's own space is opened too (in the background) if it isn't, so the branch nests under it.
+4. **Then it pulls the latest**: `git fetch origin`, and the checkout is fast-forwarded to its upstream when that loses
+   nothing. With uncommitted changes or local commits not on origin it is left alone, and a notification says why.
 
 Updates are checked against this repo (`erica-precis/herdr-github-prs`), not upstream.
 

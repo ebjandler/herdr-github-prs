@@ -1,6 +1,6 @@
 // Run: node lib/repo.test.js
 import assert from "node:assert";
-import { slugFromRemote, parseWorktrees, branchFor, worktreePath, spaceFor, parseRepos, parseBranches, fuzzy, ago } from "./repo.js";
+import { slugFromRemote, parseWorktrees, branchFor, worktreePath, spaceFor, parseRepos, parseBranches, fuzzy, ago, pullPlan } from "./repo.js";
 
 assert.equal(slugFromRemote("git@github.com:Acme/widgets.git"), "acme/widgets");
 assert.equal(slugFromRemote("https://github.com/o/r"), "o/r");
@@ -45,4 +45,9 @@ assert.deepEqual(fuzzy(["feat/login-fix", "main", "fix/logout"], "fix log", (x) 
 assert.equal(fuzzy([1, 2], "  ", String).length, 2);
 assert.equal(ago(1000, 1000 + 3 * 86400), "3d ago");
 assert.equal(ago(1000, 1010), "just now");
+assert.equal(pullPlan({ upstream: null, behind: 3 }), null);
+assert.equal(pullPlan({ upstream: "origin/main", behind: 0, dirty: 2 }), null);
+assert.equal(pullPlan({ upstream: "origin/main", behind: 3 }), "pull");
+assert.match(pullPlan({ upstream: "origin/main", behind: 3, ahead: 1 }), /diverged/);
+assert.match(pullPlan({ upstream: "origin/main", behind: 1, dirty: 2 }), /^2 uncommitted changes, so 1 new commit not pulled/);
 console.log("ok");

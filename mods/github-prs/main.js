@@ -11,6 +11,7 @@ import { exec, theme, appHome, props, shared, setShared, openOverlay, closeOverl
 import { isNewer, parseList, summarize } from "./lib/model.js";
 import { KEY_ACTIVE, KEY_PREFS, currentLogin, finishedWorktrees, gh, openPr, prefs, removeWorktree, rootsOf, setRoots } from "./lib/actions.js";
 import { Picker } from "./lib/picker.js";
+import { KEY_BRANCH_REQ, openBranch } from "./lib/branches.js";
 
 const MOD = "github-prs";
 const VERSION = "0.2.0";       // bump with each release tag; the card offers newer GitHub releases
@@ -84,15 +85,20 @@ export default class GithubPrs extends View {
     this.includeInput = list("include");
     this.excludeInput = list("exclude");
     this.seenReq = shared(KEY_REQ)?.at ?? 0;
+    this.seenBranchReq = shared(KEY_BRANCH_REQ)?.at ?? 0;
     this.fetch(cx);
     this.checkUpdate(cx);
     cx.timer.every(6 * 60 * 60 * 1000, (cx) => this.checkUpdate(cx));
     cx.timer.every(60 * 1000, (cx) => { if (Date.now() - this.fetchedAt >= prefs().everyMin * 60 * 1000) this.fetch(cx); });
     cx.timer.every(400, () => { if (this.kbd && this.panel === "list" && !this.menuUp() && !this.handle.is_focused()) this.handle.focus(); }); // back from the menu
-    cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "toggle") this.toggleKeyboard(cx); else if (c === "branches") this.openPicker(); } });
+    cx.spawn(async (cx) => { for (;;) { const c = await nextCommand(); if (c === "toggle") this.toggleKeyboard(cx); else if (c === "branches") this.openPicker(cx); } });
   }
 
-  openPicker() {
+  // The PR card draws above dialogs, so it closes first.
+  openPicker(cx) {
+    this.seq++; this.over = { trigger: false, card: false };
+    this.open = false; this.kbd = false; this.panel = "list"; this.menuPr = null;
+    cx?.notify();
     openOverlay({ mod: MOD, kind: "dialog", width: 580, height: 540, props: { picker: true } });
   }
 
@@ -284,10 +290,6 @@ export default class GithubPrs extends View {
         .child(div().text_color(n ? color : t.dim).child(d ? String(n) : "—"))
         .child(div().text_size(this.top ? 11.5 : 10.5).text_color(t.dim).child(label));
     const content = h_flex().id("gp-content").gap(8).items_center().flex_none()
-      .child(div().id("gp-branches").flex().items_center().px(4).h(20).rounded(4).cursor_pointer().hover((s) => s.bg(t.hover))
-        .tooltip("Open a repo's branch as a space")
-        .on_click((_e, cx) => { cx.stop_propagation(); this.openPicker(); })
-        .child(svg("mods/workspace-chrome/branch.svg").size(this.top ? 14 : 12).text_color(t.muted)))
       .child(div().id("gp-logo").cursor_pointer().tooltip("Switch account")
         .on_click((_e, cx) => { cx.stop_propagation(); this.showAccounts(cx); })
         .child(svg(`mods/${MOD}/icons/github.svg`).size(this.top ? 16 : 14).text_color(t.muted)))
@@ -300,6 +302,12 @@ export default class GithubPrs extends View {
     return h_flex().id("root").size_full().px(8).items_center().justify_end().overflow_hidden()
       .bg(t.chrome).border_color(t.border).text_size(this.top ? 12 : 11.8).text_color(t.muted)
       .when(this.top, (e) => e.border_b(1)).when(!this.top, (e) => e.border_t(1))
+      // Outside the popover's trigger: hovering it must not open the PR card, which draws above dialogs.
+      .child(div().id("gp-branches").flex_none().flex().items_center().px(4).mr(8).h(20).rounded(4).cursor_pointer().hover((s) => s.bg(t.hover))
+        .tooltip("Open a repo's branch as a space")
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // not a window drag
+        .on_click((_e, cx) => { cx.stop_propagation(); this.openPicker(cx); })
+        .child(svg("mods/workspace-chrome/branch.svg").size(this.top ? 14 : 12).text_color(t.muted)))
       .child(Popover.new("gp-panel").anchor(this.top ? "top_right" : "bottom_right")
         .open(this.open).overlay_closable(!this.menuUp())
         .on_open_change((open, cx) => { if (!open && (this.menuUp() || Date.now() < this.keepOpenUntil)) return; // a press in the click menu is "outside" to the card
@@ -631,6 +639,11 @@ export default class GithubPrs extends View {
       this.touch(cx);
       if (req.browser) exec("open", [req.pr.url]).catch(() => {});
       else openPr(req.pr, req.agent);
+    }
+    const breq = shared(KEY_BRANCH_REQ);
+    if (breq && breq.at !== this.seenBranchReq) {
+      this.seenBranchReq = breq.at;
+      cx.spawn(async () => openBranch(breq.repo, breq.branch));
     }
     try { const v = window.viewport_size(); this.vw = v.width; this.vh = v.height; } catch { /* keep the last size */ }
     return this.renderBar();
