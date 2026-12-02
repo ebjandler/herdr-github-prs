@@ -104,13 +104,14 @@ export default class GithubPrs extends View {
 
   // Re-read the shown space's ahead/behind (local refs only); redraw when it changed.
   // One at a time: a call during a check runs once more after it, so a slow repo still gets its answer.
+  // `cx` must outlive the call (from init, cx.spawn or cx.timer): it's used after the await.
   checkHere(cx) {
-    if (this.checking) { this.recheck = true; return; }
+    if (this.checking) { this.recheck = true; return Promise.resolve(); }
     this.checking = true; this.recheck = false;
-    shownCheckout().catch(() => null).then((c) => {
+    return shownCheckout().catch(() => null).then((c) => {
       this.checking = false;
       if (JSON.stringify(c) !== JSON.stringify(this.here)) { this.here = c; cx.notify(); }
-      if (this.recheck) this.checkHere(cx);
+      if (this.recheck) return this.checkHere(cx);
     });
   }
 
@@ -118,14 +119,14 @@ export default class GithubPrs extends View {
   watchHere(cx) {
     const s = spaces().find((x) => x.active);
     const key = s ? `${s.id}\t${spaceCwd(s, panes())}` : "";
-    if (key !== this.hereKey) { this.hereKey = key; this.checkHere(cx); }
+    if (key !== this.hereKey) { this.hereKey = key; cx.spawn(async (cx) => this.checkHere(cx)); } // render's cx ends with it
   }
 
-  pullHere(cx) {
+  pullHere(cx) { // cx: as for checkHere
     const c = this.here;
-    if (!c || this.pulling) return;
+    if (!c || this.pulling) return Promise.resolve();
     this.pulling = true; cx.notify();
-    pullCheckout(c).finally(() => { this.pulling = false; this.checkHere(cx); cx.notify(); });
+    return pullCheckout(c).finally(() => { this.pulling = false; cx.notify(); return this.checkHere(cx); });
   }
 
   // The PR card draws above dialogs, so it closes first.
@@ -348,7 +349,7 @@ export default class GithubPrs extends View {
         .tooltip(this.pulling ? `Pulling ${this.here.label}…` : `Pull ${this.here.behind} new commit${this.here.behind === 1 ? "" : "s"} into ${this.here.label}`)
         .when(!this.pulling, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // not a window drag
-        .on_click((_e, cx) => { cx.stop_propagation(); this.pullHere(cx); })
+        .on_click((_e, cx) => { cx.stop_propagation(); cx.spawn(async (cx) => this.pullHere(cx)); }) // the click's cx ends with it
         .child(this.pulling ? "\u2193\u2026" : `\u2193${this.here.behind}`)))
       .child(Popover.new("gp-panel").anchor(this.top ? "top_right" : "bottom_right")
         .open(this.open).overlay_closable(!this.menuUp())
